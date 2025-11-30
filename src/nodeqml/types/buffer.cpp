@@ -5,175 +5,40 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QtEndian>
-
-#include <private/qstringiterator_p.h>
-#include <private/qv4engine_p.h>
-#include <private/qv4jsonobject_p.h>
+#include <QJSEngine>
 
 using namespace NodeQml;
 
-DEFINE_OBJECT_VTABLE(BufferCtor);
-DEFINE_OBJECT_VTABLE(Buffer);
-
-/// NOTE: This is a result of V8 memory allocation limitations. It would make sense to lift
-/// such limit in the future.
-namespace {
-const size_t kMaxLength = 0x3fffffff;
+Buffer::Buffer(QObject *parent) :
+    QObject(parent)
+{
 }
 
-/// TODO: Document no buf.parent property support (see test-buffer.js)
-
-Heap::Buffer::Buffer(QV4::ExecutionEngine *v4, size_t length) :
-    QV4::Heap::Object(v4->emptyClass, EnginePrivate::get(v4)->bufferPrototype.asObject())
+Buffer::Buffer(const QByteArray &data, QObject *parent) :
+    QObject(parent),
+    m_data(data)
 {
-    if (length > kMaxLength) {
-        v4->throwRangeError(QStringLiteral("Attempt to allocate Buffer larger than maximum size: 0x3fffffff bytes"));
-        return;
-    }
-
-    if (!allocateData(length)) {
-        v4->throwRangeError(QStringLiteral("Buffer: Out of memory"));
-        return;
-    }
-
-    QV4::Scope scope(v4);
-    QV4::ScopedObject o(scope, this);
-    o->defineReadonlyProperty(v4->id_length, QV4::Primitive::fromInt32(length));
 }
 
-Heap::Buffer::Buffer(QV4::ExecutionEngine *v4, QV4::ArrayObject *array) :
-    QV4::Heap::Object(v4->emptyClass, EnginePrivate::get(v4)->bufferPrototype.asObject())
+int Buffer::length() const
 {
-    QV4::Scope scope(v4);
-    QV4::ScopedArrayObject a(scope, array);
-    QV4::ScopedValue v(scope);
-
-    const uint length = a->getLength();
-
-    if (length > kMaxLength) {
-        v4->throwRangeError(QStringLiteral("Attempt to allocate Buffer larger than maximum size: 0x3fffffff bytes"));
-        return;
-    }
-
-    if (!allocateData(length)) {
-        v4->throwRangeError(QStringLiteral("Buffer: Out of memory"));
-        return;
-    }
-
-    for (uint i = 0; i < length; ++i) {
-        v = array->getIndexed(i);
-        data[i] = v->toInt32() & 0xff;
-    }
-
-    QV4::ScopedObject o(scope, this);
-    o->defineReadonlyProperty(v4->id_length, QV4::Primitive::fromInt32(length));
-}
-
-Heap::Buffer::Buffer(QV4::ExecutionEngine *v4, const QByteArray &ba) :
-    QV4::Heap::Object(v4->emptyClass, EnginePrivate::get(v4)->bufferPrototype.asObject())
-{
-    const size_t length = ba.length();
-
-    if (!allocateData(length)) {
-        v4->throwRangeError(QStringLiteral("Buffer: Out of memory"));
-        return;
-    }
-
-    for (uint i = 0; i < length; ++i)
-        data.data()[i] = ba.at(i) & 0xff;
-
-    QV4::Scope scope(v4);
-    QV4::ScopedObject o(scope, this);
-    o->defineReadonlyProperty(v4->id_length, QV4::Primitive::fromInt32(length));
-}
-
-Heap::Buffer::Buffer(QV4::ExecutionEngine *v4, const QTypedArrayDataSlice<char> &slice) :
-    QV4::Heap::Object(v4->emptyClass, EnginePrivate::get(v4)->bufferPrototype.asObject()),
-    data(slice)
-{
-    QV4::Scope scope(v4);
-    QV4::ScopedObject o(scope, this);
-    o->defineReadonlyProperty(v4->id_length, QV4::Primitive::fromInt32(data.size()));
-}
-
-bool Heap::Buffer::allocateData(size_t length)
-{
-    if (!length)
-        return true;
-
-    /// TODO: Check if +1 is actually needed
-    QTypedArrayData<char> *arrayData = QTypedArrayData<char>::allocate(length + 1);
-    if (!arrayData)
-        return false;
-    arrayData->size = length;
-    arrayData->data()[length] = 0;
-
-    data.setData(arrayData);
-    arrayData->ref.deref(); // Disown data
-    return true;
-}
-
-bool Buffer::isEqualTo(QV4::Managed *m, QV4::Managed *other)
-{
-    QV4::Scope scope(static_cast<QV4::Object *>(m)->engine());
-    QV4::Scoped<Buffer> self(scope, m);
-    QV4::Scoped<Buffer> otherBuffer(scope, other);
-
-    return !!self && !!otherBuffer
-            && (BufferPrototype::compare(self->d()->data, otherBuffer->d()->data) == 0);
-}
-
-QV4::ReturnedValue Buffer::getIndexed(QV4::Managed *m, quint32 index, bool *hasProperty)
-{
-    QV4::ExecutionEngine *v4 = static_cast<QV4::Object *>(m)->engine();
-    QV4::Scope scope(v4);
-    QV4::Scoped<Buffer> that(scope, static_cast<Buffer *>(m));
-
-    if (index >= static_cast<quint32>(that->d()->data.size())) {
-        if (hasProperty)
-            *hasProperty = false;
-        return QV4::Encode::undefined();
-    }
-
-    if (hasProperty)
-        *hasProperty = true;
-
-    return QV4::Primitive::fromUInt32(that->d()->data.at(index) & 0xff).asReturnedValue();
-}
-
-void Buffer::putIndexed(QV4::Managed *m, uint index, const QV4::Value &value)
-{
-    QV4::ExecutionEngine *v4 = static_cast<QV4::Object *>(m)->engine();
-    QV4::Scope scope(v4);
-    QV4::Scoped<Buffer> that(scope, static_cast<Buffer *>(m));
-
-    if (index >= static_cast<quint32>(that->d()->data.size()))
-        return;
-
-    that->d()->data[index] = value.toInt32();
-}
-
-bool Buffer::deleteIndexedProperty(QV4::Managed *m, uint index)
-{
-    Q_UNUSED(m)
-    Q_UNUSED(index)
-    return true;
+    return m_data.length();
 }
 
 BufferEncoding Buffer::parseEncoding(const QString &str)
 {
     const static QHash<QString, BufferEncoding> encodings = {
-        std::pair<QString, BufferEncoding>(QStringLiteral("hex"), BufferEncoding::Hex),
-        std::pair<QString, BufferEncoding>(QStringLiteral("utf8"), BufferEncoding::Utf8),
-        std::pair<QString, BufferEncoding>(QStringLiteral("utf-8"), BufferEncoding::Utf8),
-        std::pair<QString, BufferEncoding>(QStringLiteral("ascii"), BufferEncoding::Ascii),
-        std::pair<QString, BufferEncoding>(QStringLiteral("binary"), BufferEncoding::Binary),
-        std::pair<QString, BufferEncoding>(QStringLiteral("base64"), BufferEncoding::Base64),
-        std::pair<QString, BufferEncoding>(QStringLiteral("raw"), BufferEncoding::Raw),
-        std::pair<QString, BufferEncoding>(QStringLiteral("ucs2"), BufferEncoding::Ucs2),
-        std::pair<QString, BufferEncoding>(QStringLiteral("ucs-2"), BufferEncoding::Ucs2),
-        std::pair<QString, BufferEncoding>(QStringLiteral("utf16le"), BufferEncoding::Utf16le),
-        std::pair<QString, BufferEncoding>(QStringLiteral("utf-16le"), BufferEncoding::Utf16le)
+        {"hex", BufferEncoding::Hex},
+        {"utf8", BufferEncoding::Utf8},
+        {"utf-8", BufferEncoding::Utf8},
+        {"ascii", BufferEncoding::Ascii},
+        {"binary", BufferEncoding::Binary},
+        {"base64", BufferEncoding::Base64},
+        {"raw", BufferEncoding::Raw},
+        {"ucs2", BufferEncoding::Ucs2},
+        {"ucs-2", BufferEncoding::Ucs2},
+        {"utf16le", BufferEncoding::Utf16le},
+        {"utf-16le", BufferEncoding::Utf16le}
     };
 
     const QString encodingStr = str.toLower();
@@ -188,108 +53,125 @@ bool Buffer::isEncoding(const QString &str)
     return parseEncoding(str) != BufferEncoding::Invalid;
 }
 
-/*!
-  \internal
-  Returns number of bytes in a given binary array. \l BufferEncoding::Utf8 is assumed if \a encoding
-  is \c Invalid or unknown.
- */
 int Buffer::byteLength(const QString &str, BufferEncoding encoding)
+{
+    return fromString(str, encoding).length();
+}
+
+QByteArray Buffer::fromString(const QString &str, BufferEncoding encoding)
 {
     switch (encoding) {
     case BufferEncoding::Ascii:
     case BufferEncoding::Binary:
     case BufferEncoding::Raw:
-        return str.toLatin1().size();
+        return str.toLatin1();
     case BufferEncoding::Base64:
-        if (str.contains(QLatin1Char('+')) || str.contains(QLatin1Char('/')))
-            return QByteArray::fromBase64(str.toUtf8()).size();
-        else
-            return QByteArray::fromBase64(str.toUtf8(), QByteArray::Base64UrlEncoding).size();
+        return QByteArray::fromBase64(str.toLatin1());
     case BufferEncoding::Hex:
-        return str.size() >> 1;
+        return QByteArray::fromHex(str.toLatin1());
     case BufferEncoding::Ucs2:
     case BufferEncoding::Utf16le:
-        return str.size() * 2;
+        return QByteArray(reinterpret_cast<const char*>(str.constData()), str.length() * 2);
     case BufferEncoding::Utf8:
     case BufferEncoding::Invalid:
     default:
-        return str.toUtf8().size();
+        return str.toUtf8();
     }
 }
 
-QByteArray Buffer::decodeString(const QString &str, BufferEncoding encoding, int limit)
+QString Buffer::toString(const QString &encodingStr, int start, int end)
 {
-    QByteArray ba;
+    BufferEncoding encoding = parseEncoding(encodingStr);
+    if (encoding == BufferEncoding::Invalid) {
+        // TODO: Throw error
+        return QString();
+    }
+
+    if (end == -1)
+        end = m_data.length();
+
+    QByteArray data = m_data.mid(start, end - start);
 
     switch (encoding) {
     case BufferEncoding::Ascii:
     case BufferEncoding::Binary:
     case BufferEncoding::Raw:
-        ba.resize(limit > -1 ? std::min(str.size(), limit) : str.size());
-        for (int i = 0; i < ba.size(); ++i)
-            ba[i] = str[i].cell();
-        break;
+        return QString::fromLatin1(data);
     case BufferEncoding::Base64:
-        if (str.contains(QLatin1Char('+')) || str.contains(QLatin1Char('/')))
-            ba = QByteArray::fromBase64(str.toUtf8());
-        else
-            ba = QByteArray::fromBase64(str.toUtf8(), QByteArray::Base64UrlEncoding);
-        if (limit > -1 && limit < ba.size())
-            ba.resize(limit);
-        break;
+        return data.toBase64();
     case BufferEncoding::Hex:
-        ba = QByteArray::fromHex(str.toUtf8());
-        if (limit > -1 && limit < ba.size())
-            ba.resize(limit);
-        break;
+        return data.toHex();
     case BufferEncoding::Ucs2:
-    case BufferEncoding::Utf16le: {
-        int charCount = (limit > -1 && limit / 2 < str.size()) ? limit / 2 : str.size();
-        ba.resize(charCount << 1);
-        for (int i = 0; i < charCount; ++i) {
-            ba[2 * i] = str[i].cell();
-            ba[2 * i + 1] = str[i].row();
-        }
-        break;
-    }
+    case BufferEncoding::Utf16le:
+        return QString::fromUtf16(reinterpret_cast<const ushort*>(data.constData()), data.length() / 2);
     case BufferEncoding::Utf8:
     case BufferEncoding::Invalid:
-    default:  {
-        // Worst case scenario
-        ba.reserve(str.length() * 3);
-        QStringIterator it(str);
-        if (limit > -1) {
-            while (it.hasNext()) {
-                const uint ch = it.next();
-                const QByteArray chUtf8 = QString::fromUcs4(&ch, 1).toUtf8();
-                if (ba.size() + chUtf8.size() > limit)
-                    break;
-                ba += chUtf8;
-            }
-        } else {
-            while (it.hasNext()) {
-                const uint ch = it.next();
-                ba += QString::fromUcs4(&ch, 1).toUtf8();
-            }
-        }
-        ba.squeeze();
+    default:
+        return QString::fromUtf8(data);
     }
-    }
-
-    return ba;
 }
 
-QTypedArrayData<char> *Buffer::fromString(const QByteArray &data)
+QJSValue Buffer::toJSON()
 {
-    QTypedArrayData<char> *arrayData = QTypedArrayData<char>::allocate(data.size() + 1);
-    if (!arrayData)
-        return nullptr;
+    QJSEngine *engine = qjsEngine(this);
+    QJSValue obj = engine->newObject();
+    obj.setProperty("type", "Buffer");
+    QJSValue data = engine->newArray(m_data.length());
+    for (int i = 0; i < m_data.length(); ++i) {
+        data.setProperty(i, m_data.at(i));
+    }
+    obj.setProperty("data", data);
+    return obj;
+}
 
-    ::memcpy(arrayData->data(), data.constData(), data.size());
-    arrayData->size = data.size();
-    arrayData->data()[data.size()] = 0;
+bool Buffer::equals(const QJSValue &other)
+{
+    Buffer *otherBuffer = qobject_cast<Buffer*>(other.toQObject());
+    if (!otherBuffer)
+        return false;
+    return m_data == otherBuffer->m_data;
+}
 
-    return arrayData;
+int Buffer::compare(const QJSValue &other)
+{
+    Buffer *otherBuffer = qobject_cast<Buffer*>(other.toQObject());
+    if (!otherBuffer)
+        return 0; // Or throw error?
+    return m_data.compare(otherBuffer->m_data);
+}
+
+void Buffer::copy(const QJSValue &target, int targetStart, int sourceStart, int sourceEnd)
+{
+    Buffer *targetBuffer = qobject_cast<Buffer*>(target.toQObject());
+    if (!targetBuffer)
+        return;
+
+    if (sourceEnd == -1)
+        sourceEnd = m_data.length();
+
+    int length = sourceEnd - sourceStart;
+    if (length <= 0)
+        return;
+
+    targetBuffer->m_data.replace(targetStart, length, m_data.mid(sourceStart, length));
+}
+
+QJSValue Buffer::slice(int start, int end)
+{
+    if (end == -1)
+        end = m_data.length();
+
+    return qjsEngine(this)->newQObject(new Buffer(m_data.mid(start, end - start)));
+}
+
+quint8 Buffer::readUInt8(int offset)
+{
+    return m_data.at(offset);
+}
+
+void Buffer::writeUInt8(quint8 value, int offset)
+{
+    m_data[offset] = value;
 }
 
 Heap::BufferCtor::BufferCtor(QV4::ExecutionContext *scope) :
